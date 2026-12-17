@@ -1,0 +1,107 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Rego Common Studio • Field manual</title>
+<style>
+*{box-sizing:border-box}html{scroll-padding-top:24px}body{margin:0;background:#f4f7f9;color:#20354b;font:16px/1.65 system-ui,sans-serif}main{max-width:1130px;margin:auto;display:grid;grid-template-columns:220px minmax(0,1fr);gap:32px;padding:32px 22px}nav{position:sticky;top:36px;align-self:start}nav a{display:block;padding:6px 0;font-size:14px;text-decoration:none}a{color:#006960}article{min-width:0}header,section{padding:28px 36px;border-radius:14px;background:white;margin-bottom:18px;border:1px solid #dce5ea}header{color:white;background:#102a41}header a{display:inline-block;background:#9cf1d4;color:#102a41;font-weight:bold;padding:9px 16px;text-decoration:none;border-radius:7px}h1,h2,h3{line-height:1.22;letter-spacing:-.025em;margin:.4em 0}h1{font-size:40px}h2{font-size:26px}h3{margin-top:1.4em}small{font-weight:700;letter-spacing:.1em;color:#067569}header small{color:#9cf1d4}code,pre,kbd{background:#edf3f6;font:14px/1.55 ui-monospace,monospace;overflow-wrap:anywhere}code,kbd{padding:2px 4px}pre{padding:16px;border-left:3px solid #068c79;white-space:pre-wrap}li{margin:.45em 0}table{border-collapse:collapse;width:100%;font-size:15px}td,th{padding:9px;text-align:left;vertical-align:top;border-bottom:1px solid #dce5ea}th{background:#e9f6f1}aside{background:#fff4da;padding:14px}p:last-child{margin-bottom:0}@media(max-width:800px){main{display:block;padding:10px}nav{position:static;margin-bottom:15px}nav a{display:inline-block;padding:5px}header,section{padding:18px}h1{font-size:32px}}@media print{nav,header a{display:none}main{display:block;padding:0}header,section{color:black;border:none;padding:0}h2,h3{break-after:avoid}tr,pre,aside{break-inside:avoid}body{font-size:11pt}}
+</style>
+<main><nav><small>STUDIO MANUAL</small>
+<a href="#first">01　First decision</a><a href="#write">02　Write a policy</a><a href="#examples">03　Example catalogue</a><a href="#debug">04　Test and debug</a><a href="#save">05　Save and share</a><a href="#cli">06　Replay in OPA</a><a href="#maker">07　Maker and checker</a><a href="#delivery">08　Release and recover</a><a href="#lab">09　Runtime and features</a><a href="#help">10　Troubleshooting</a></nav><article>
+<header><small>REGO COMMON STUDIO　 /　 OPA 1.23.3</small><h1>From a rule to a reviewed policy</h1><p>Run your first decision locally. Learn why a request failed, reproduce it outside the browser and review a change before release.</p><a href="Playground.html">Open Playground →</a></header>
+<section id="first"><small>01　 /　 FIVE MINUTES</small><h2>Make one request pass and fail</h2>
+<p>Extract the ZIP first. Open <b>rego-studio/web/Playground.html</b> in a current desktop Chrome or Edge browser. If you downloaded the two HTML files separately, keep them together. No installer, account or server is needed for this exercise. Wait for <b>OPA 1.23.3 · Local</b>.</p>
+<ol><li>Choose <b>01 Access by role and region</b>. Leave Query blank and press <b>Evaluate</b>. The package returns <code>{"allow":true,"reasons":[]}</code>.</li>
+<li>In Input change only <code>"US"</code> to <code>"UK"</code>. Evaluate again. The analyst still has read permission, but <b>allow</b> is false and the reason is <b>Region mismatch</b>.</li>
+<li>Set Query to <code>data.access.allow</code>. The result is the single Boolean <code>false</code>. Change Query to <code>data.access.missing</code>. The result is <code>undefined</code> because the rule has no value.</li>
+<li>Click <b>Use package</b>. In Data change region to UK and evaluate. Access returns to true. Change Input action to <code>delete</code>. Expect <b>Role lacks permission</b>.</li>
+<li>Change the input region back to US. Both reasons should appear. The order of set elements does not matter.</li></ol>
+<aside>Only an explicit approved result should grant access. Treat errors, missing decisions and unexpected response types as failures at the enforcement boundary. A local preview cannot authorize a real request.</aside></section>
+<section id="write"><small>02　 /　 AUTHORING</small><h2>Write a policy from scratch</h2>
+<p>Save your work first. Choose <b>New</b> and replace the entire Policy pane with this module. Use Rego v1.</p>
+<pre>package invoices
+
+default allow := false
+
+allow if {
+    input.action in data.grants[input.role]
+    input.amount &lt;= data.limit
+    input.suspended == false
+}</pre>
+<p><b>Input</b> is a JSON request. In a real service the caller identity and entitlement attributes must come from a trusted source.</p>
+<pre>{"role":"reviewer","action":"approve","amount":450,"suspended":false}</pre>
+<p><b>Data</b> is the reference object at the root of <code>data</code>. Paste this object without an extra wrapper.</p>
+<pre>{"grants":{"reviewer":["approve"]},"limit":500}</pre>
+<p>Query <code>data.invoices.allow</code>. Expect true at 450 and 500, false at 501, and false when suspended is true or missing. Rego requires every expression in this rule body to succeed. A second independent rule for <code>allow</code> could also grant access. Keep any mandatory deny check in a common final rule.</p>
+<h3>Explore the decision</h3>
+<table><tr><th>Action</th><th>What to inspect</th></tr><tr><td>Query <code>input.role</code></td><td>Returns "reviewer". Select the same expression in the editor and press Evaluate selection for a one-off query.</td></tr><tr><td><code>data.grants[input.role]</code></td><td>Returns the allowed action list. Selected expressions must be valid in query scope. Local rule variables do not carry over.</td></tr><tr><td><code>x := data.limit</code></td><td>Inspect the variable binding in the result array. A single expression without bindings is shown directly.</td></tr><tr><td>Use package</td><td>Clears Query and runs the current package. After renaming a package, update any explicit query.</td></tr></table>
+<p>Drag panel boundaries to resize. Use <kbd>Ctrl / ⌘ + Enter</kbd> to evaluate, <kbd>Ctrl / ⌘ + S</kbd> to open Save and <kbd>Ctrl + Space</kbd> for keyword and document suggestions. Tab indents. Use the Format button in each pane independently. A change clears the previous output. Use Stop to restart the evaluation worker.</p></section>
+<section id="examples"><small>03　 /　 PRACTICE</small><h2>All twelve examples</h2><p>Select an example to replace the whole workspace and run it. Save edits before switching. The suggestion under the panes gives you a second case to try.</p>
+<table><tr><th>Example</th><th>Initial result</th><th>Try next</th></tr>
+<tr><td>01 Role and region</td><td>Allowed</td><td>Change region to UK for a denial.</td></tr>
+<tr><td>02 Hello world</td><td>Hello, Maya!</td><td>Change the name to test string formatting.</td></tr>
+<tr><td>03 Role permissions</td><td>Delete denied</td><td>Change analyst to admin for true.</td></tr>
+<tr><td>04 Identifier mask</td><td>****1234</td><td>Clearance 3 shows the synthetic identifier.</td></tr>
+<tr><td>05 Row filtering</td><td>US amounts 120 and 85</td><td>Set Data region to UK for 220.</td></tr>
+<tr><td>06 Violations</td><td>api exposes telnet</td><td>Remove telnet from protocols for an empty set.</td></tr>
+<tr><td>07 Trace and print</td><td>Guest denied</td><td>Read Print, then try reader.</td></tr>
+<tr><td>08 Unit tests</td><td>True</td><td>Run tests for three passing cases.</td></tr>
+<tr><td>09 Trino columns</td><td>Amount allowed</td><td>Replace amount with account_number for false.</td></tr>
+<tr><td>10 Combined decision</td><td>RBAC and ABAC pass</td><td>Change grant to Revoked. Inspect reasons, row_filter and mask.</td></tr>
+<tr><td>11 Legacy syntax</td><td>Alex allowed</td><td>Switch to v1 and inspect the parse error. Add if before the rule body to migrate.</td></tr>
+<tr><td>12 Pod admission</td><td>Privileged pod denied</td><td>Set privileged to false and inspect response.allowed.</td></tr></table></section>
+<section id="debug"><small>04　 /　 DIAGNOSIS</small><h2>Find the first failing condition</h2>
+<p>In example 07, evaluate and open <b>Print</b> for “Checking role guest”. Open <b>Trace</b> to follow rule events and line numbers. Look for the failed reader comparison. Change guest to reader, run again and compare. Trace shows policy events, not an interactive breakpoint session.</p>
+<p>Press the upper <b>Coverage</b> button to run the query and mark expression locations. Green means reached, red means missed and amber means both occur on the same line. The Coverage tab displays the most recent report. A hit means OPA evaluated a location, even if the check failed. Coverage alone cannot prove the decision was correct.</p>
+<p>In example 08 select <b>Run tests</b>. Each simple <code>test_</code> rule must return true. Remove <code>not</code> from <code>test_guest</code> and rerun. Expect 2/3. Restore it and add this regression case for a fourth pass.</p>
+<pre>test_unknown if {
+    not allow with input as {"role":"unknown"}
+}</pre>
+<p>Use the Coverage tab immediately after the tests for their combined report. Running the upper Coverage button again replaces that report with the current query’s coverage. Use <b>Strict</b> for stricter compiler and built-in error handling. <b>Metrics</b> shows OPA counters and timings. Fields ending in ns use nanoseconds. The footer reports elapsed browser milliseconds. Copy or Export output saves the visible tab.</p></section>
+<section id="save"><small>05　 /　 HANDOFF</small><h2>Choose what to keep</h2><table><tr><th>Control</th><th>What travels with it</th></tr>
+<tr><td>Save → Download snapshot</td><td>workspace.json carries source, both JSON texts, query, syntax and strict setting. Use Open to restore it, inspect and Evaluate.</td></tr>
+<tr><td>Save → Policy only</td><td>policy.rego contains source. Open resets Input and Data to empty objects and clears the query. Select the correct syntax version.</td></tr>
+<tr><td>Save in browser</td><td>One explicit local draft. Restore draft loads it. Forget draft removes that copy. Storage can be blocked or cleared, especially for local files.</td></tr>
+<tr><td>Share</td><td>Download a share file. When served, smaller workspaces also offer Copy workspace link. Recipients need access to the same server. Links on 127.0.0.1 require their own local instance.</td></tr>
+<tr><td>Local OPA kit</td><td>Downloads local-opa.zip with a snapshot, policy, input, reference data, query and replay instructions.</td></tr></table>
+<aside>Use synthetic examples only. Snapshots and URL fragments contain readable data. Links can persist in history or synchronized profiles. No public publishing or expiring link service is included. Review imported content before running it.</aside></section>
+<section id="cli"><small>06　 /　 REPRODUCIBILITY</small><h2>Replay outside the browser</h2><p>Load example 01. Save a Local OPA kit and extract it. In that directory use an approved native OPA 1.23.3 executable on your PATH. Review files first. The native CLI may allow more capabilities than the browser.</p>
+<pre>opa version
+opa check --strict policy.rego
+opa eval -f pretty -d policy.rego -d data.json -i input.json 'data.access'
+opa eval --explain=full -d policy.rego -d data.json -i input.json 'data.access.allow'
+opa run policy.rego data.json</pre>
+<p>At the interactive prompt query <code>data.roles</code> and type <code>exit</code>. For other examples replace the query with the package or expression saved in query.txt. Add <code>--v0-compatible</code> for legacy syntax. For example 08 use <code>opa test -v policy.rego data.json</code> and <code>opa test --coverage policy.rego data.json</code>. The CLI supports multi-file projects and richer test suites.</p></section>
+<section id="maker"><small>07　 /　 GOVERNANCE</small><h2>Submit and independently verify a change</h2>
+<p>Use the full ZIP for this workflow. With Docker running, a POSIX shell and curl, open a terminal in the extracted rego-studio directory. The first build needs internet access. Apple Silicon needs Linux amd64 emulation.</p>
+<pre>sh start.sh</pre>
+<p>Open <a href="http://127.0.0.1:8000/">http://127.0.0.1:8000/</a>. Use the exact host. Ctrl+C stops the local container. The home page is Enterprise review. The served Playground links back to it. Opening index.html directly cannot start the API.</p>
+<h3>Practice without GitHub</h3>
+<ol><li>Use example 09 in Playground. Choose Save → Policy only. In Enterprise review, import that .rego file. Only import source you trust. Inspect the diff because this example may differ from the current repository.</li><li>Run <b>Analyst read</b> for allow. Try <b>Restricted column</b>, <b>Unknown group</b> and <b>Delete request</b> for deny. <b>Inspect decision</b> shows the rule evaluation.</li><li>For an intentional regression change the table name literal to <code>"other"</code>. Choose <b>Run checks</b>. Look for the previously allowed analyst request becoming denied. Reset, then rerun the checks. Never submit the deliberate regression.</li></ol>
+<h3>Connect the repository once</h3>
+<p>The platform owner follows README.md and .env.example. Set up a private GitHub App, HTTPS callback, maker and checker teams, CODEOWNERS, protected main and a required Jenkins status. Require an independent code owner, dismiss stale approvals and prevent bypass. Protect the review tests and pipeline configuration too. Supply secrets through the server environment. Never paste credentials into Playground.</p>
+<h3>Maker</h3><p>Sign in. Begin with the current main revision, edit the draft, check expected and unexpected cases, then select <b>Review changes</b>. Explain the business reason, intended access change, negative cases and rollback plan. Inspect the diff and open the PR. Only <code>policy/payments.rego</code> is submitted. Test inputs and local data edits are excluded. Reference data requires its own reviewed change. If main moved, save your work and reconcile with the new base.</p>
+<h3>Checker</h3><ol><li>Sign in independently. Read the PR diff and request justification. Choose <b>Checker</b>, enter the open same-repository PR number and click <b>Check revision</b>.</li><li>Compare the head SHA with GitHub and inspect the base data digest and each before/after result. The review uses current main data. Investigate every newly allowed case and every lost entitlement. Export the JSON evidence.</li><li>Confirm the trusted Jenkins result covers the same commit. In GitHub request changes for missing evidence or unexpected effects. After another push, rerun the report and review the new revision.</li><li>Approve in GitHub only when satisfied. An authorized merger follows repository protections. A local report, a simulated approval and a shared snapshot cannot release code.</li></ol>
+<aside>The review contract is one modification to the payments module exposing Boolean data.trino.allow. Other packages remain local until a project owner supplies their own schema, tests, review paths and delivery configuration.</aside></section>
+<section id="delivery"><small>08　 /　 OPERATIONS</small><h2>Verify delivery and recovery</h2>
+<table><tr><th>Owner</th><th>Action and evidence</th></tr>
+<tr><td>Jenkins validator</td><td>Use a trusted validation job on an isolated agent. Run sh ci/validate.sh with pinned OPA and Regal. Review formatting, compilation, lint, Rego tests, coverage and the eight review cases. Keep signing and publishing credentials away from PR execution.</td></tr>
+<tr><td>Release operator</td><td>After protected merge, use the trusted release job to sign and verify the bundle. Record the merge SHA and checksum. Upload the immutable version to JFrog first, then promote identical bytes to the active path.</td></tr>
+<tr><td>OPA operator</td><td>Configure ci/opa.yaml with the public key, read-only token and persistent storage. Agents poll the active artifact and verify signatures. Compare each active revision with the intended release, check health and run known allow and deny requests.</td></tr>
+<tr><td>Auditor</td><td>Join PR, approval, Jenkins result, merge SHA, artifact digest, agent revision and sanitized decision evidence. Keep raw identities and customer payloads out of logs.</td></tr></table>
+<p><b>Failed activation</b> — halt promotion. Check agent status, signature, credentials and checksum. A healthy agent may still serve an older revision. Define maximum acceptable age and block stale sensitive decisions at the service boundary.</p>
+<p><b>Rollback</b> — use a reviewed revert, check for reintroduced permissions and verify every agent again. An urgent revocation may also require an identity block or query cancellation in the enforcing system. OPA polling does not terminate running queries.</p></section>
+<section id="lab"><small>09　 /　 EXPLORATION</small><h2>Choose the right environment</h2>
+<p><b>Animated architecture</b> — open Policy-Architecture-Features.html from the ZIP. Play Query decision, Policy release and Recovery. Switch between Requester, Maker, Checker, Operator and Auditor. At the checker pause, try returning a change and replaying for approval. The role and attribute demo evaluates its own compiled policy. Release events are illustrative.</p>
+<p><b>Runtime lab</b> — in Enterprise review, query <code>input.context.identity</code>, step through the rule and inspect partial constraints. Status and Benchmark use a separate synthetic runtime. Compare US rows with UK rows to see SQL filtering and masks. The translator accepts only supported predicates. These controls do not deploy a browser draft.</p>
+<p><b>Feature guide</b> — the architecture file maps 21 areas. RUNTIME.md covers REST, Go, Wasm, CLI, batch decisions, Kubernetes, external data, discovery, bundle handling and operational checks. Follow the dedicated integration instructions for each environment. Validate access, filtering, individual masks and batch responses separately before using Trino or Starburst. The sample SelectFromColumns policy alone cannot govern an entire cluster.</p></section>
+<section id="help"><small>10　 /　 REFERENCE</small><h2>Troubleshooting and limits</h2>
+<table><tr><th>Symptom</th><th>Next check</th></tr>
+<tr><td>Starting OPA persists</td><td>Download and extract the original HTML. Use a current browser with WebAssembly, workers and gzip DecompressionStream. A preview pane may disable scripts. If local workers are blocked use the served app with approved browser settings.</td></tr>
+<tr><td>Parse or compile error</td><td>Inspect the first reported line. Check the package, v1 if keyword, variable bindings and quotes. Avoid overlapping base data and package names. For conflicting complete decisions use mutually exclusive cases or a set of reasons.</td></tr>
+<tr><td>JSON error</td><td>Use double quotes, no comments and no trailing comma. Format each pane separately. Data must be an object. Blank fields default to {}.</td></tr>
+<tr><td>Undefined or false</td><td>Inspect the exact query path and case. Use package to see defined rules. Check input types, missing attributes and defaults. False is a defined result.</td></tr>
+<tr><td>Time limit or output error</td><td>Reduce the example. Go evaluation has a three-second context and the browser resets the worker after 5.5 seconds. The encoded response limit is 3 MB. Large drafts can exhaust browser memory.</td></tr>
+<tr><td>Checker unavailable</td><td>Check server mode, GitHub sign-in, repository access, PR state and changed paths. For timeouts check existing branches and PRs before retrying.</td></tr></table>
+<h3>Scope of the browser engine</h3><p>The browser runs the OPA Go evaluator compiled to WebAssembly. One module, Rego v1 or legacy syntax on the same engine, up to 60 simple Boolean test rules, 200 print messages and 1,500 policy trace events. Keep each source or JSON pane below 100,000 characters and queries within 2,000 for portable snapshots. Browser numbers use JavaScript precision. Use strings for long identifiers.</p>
+<p>Restricted built-ins include http.send, net.lookup_ip_addr, opa.runtime, net.cidr_expand, numbers.range, numbers.range_step, json.match_schema, json.verify_schema and strings.render_template. A worker is not a hardened sandbox for hostile code. Use isolated, reviewed tooling for untrusted sources. Hosted publishing, arbitrary engine versions and full CLI test discovery are outside the offline editor.</p>
+<h3>Further reading</h3>
+<p><a href="https://play.openpolicyagent.org/">Official Playground</a> · <a href="https://www.openpolicyagent.org/docs/policy-language">Rego</a> · <a href="https://www.openpolicyagent.org/docs/policy-testing">Testing</a> · <a href="https://www.openpolicyagent.org/docs/cli">CLI</a> · <a href="https://www.openpolicyagent.org/docs/management-bundles">Bundles</a> · <a href="https://trino.io/docs/current/security/opa-access-control.html">Trino OPA integration</a></p>
+<p>Use the browser Print command to save a PDF of this manual.</p></section>
+</article></main></html>
